@@ -1,0 +1,185 @@
+```cpp
+#define BLYNK_TEMPLATE_ID "YOUR_TEMPLATE_ID"
+#define BLYNK_TEMPLATE_NAME "DRUMIFIER"
+#define BLYNK_AUTH_TOKEN "YOUR_AUTH_TOKEN"
+
+#include <WiFi.h>
+#include <BlynkSimpleEsp32.h>
+
+// WiFi Credentials
+char ssid[] = "YOUR_WIFI_NAME";
+char pass[] = "YOUR_WIFI_PASSWORD";
+
+// Sensor Pins
+#define TRIG_PIN 5
+#define ECHO_PIN 18
+
+// Drum Calibration
+// Measure these distances on your actual drum.
+float emptyDistance = 100.0;
+float fullDistance = 10.0;
+
+// Water Level Thresholds
+int LOW_LEVEL = 20;
+int MEDIUM_LEVEL = 50;
+int HIGH_LEVEL = 80;
+
+// Variables
+float distance;
+float waterPercentage;
+
+String currentStatus = "";
+String previousStatus = "";
+
+BlynkTimer timer;
+
+
+// Function to measure distance
+float getDistance()
+{
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(3);
+
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+
+  digitalWrite(TRIG_PIN, LOW);
+
+  long duration = pulseIn(ECHO_PIN, HIGH, 30000);
+
+  if (duration == 0)
+  {
+    return -1;
+  }
+
+  float measuredDistance = duration * 0.0343 / 2;
+
+  return measuredDistance;
+}
+
+
+// Function to calculate water percentage
+float calculateWaterLevel(float measuredDistance)
+{
+  float percentage =
+    ((emptyDistance - measuredDistance) /
+    (emptyDistance - fullDistance)) * 100;
+
+  percentage = constrain(percentage, 0, 100);
+
+  return percentage;
+}
+
+
+// Function to identify water status
+String identifyStatus(float percentage)
+{
+  if (percentage >= HIGH_LEVEL)
+  {
+    return "FULL / CRITICAL";
+  }
+
+  else if (percentage >= MEDIUM_LEVEL)
+  {
+    return "HIGH";
+  }
+
+  else if (percentage >= LOW_LEVEL)
+  {
+    return "MEDIUM";
+  }
+
+  else
+  {
+    return "LOW";
+  }
+}
+
+
+// Function to send mobile notification
+void sendNotification(String status)
+{
+  String message = "DRUMIFIER ALERT: Water level is " + status;
+
+  Blynk.logEvent("water_level_alert", message);
+
+  Serial.println("Mobile Notification Sent!");
+}
+
+
+// Main monitoring function
+void monitorWaterLevel()
+{
+  distance = getDistance();
+
+  if (distance < 0)
+  {
+    Serial.println("Sensor Reading Failed!");
+    return;
+  }
+
+  waterPercentage = calculateWaterLevel(distance);
+
+  currentStatus = identifyStatus(waterPercentage);
+
+  Serial.println("-----------------------------");
+
+  Serial.print("Distance: ");
+  Serial.print(distance);
+  Serial.println(" cm");
+
+  Serial.print("Water Level: ");
+  Serial.print(waterPercentage);
+  Serial.println("%");
+
+  Serial.print("Water Status: ");
+  Serial.println(currentStatus);
+
+  // Send data to Blynk
+  if (Blynk.connected())
+  {
+    Blynk.virtualWrite(V0, waterPercentage);
+    Blynk.virtualWrite(V1, currentStatus);
+    Blynk.virtualWrite(V2, distance);
+  }
+
+  // Send notification when status changes
+  if (currentStatus != previousStatus)
+  {
+    sendNotification(currentStatus);
+
+    previousStatus = currentStatus;
+  }
+
+  Serial.println("-----------------------------");
+}
+
+
+void setup()
+{
+  Serial.begin(115200);
+
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+
+  digitalWrite(TRIG_PIN, LOW);
+
+  Serial.println("DRUMIFIER STARTING...");
+
+  // Connect to Blynk and WiFi
+  Blynk.begin(BLYNK_AUTH_TOKEN, ssid, pass);
+
+  Serial.println("DRUMIFIER CONNECTED!");
+  
+  // Monitor every 3 seconds
+  timer.setInterval(3000L, monitorWaterLevel);
+}
+
+
+void loop()
+{
+  Blynk.run();
+
+  timer.run();
+}
+```
